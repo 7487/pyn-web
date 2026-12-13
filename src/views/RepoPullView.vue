@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import {
   PynCommentForm,
+  PynBranchDialog,
   PynLoading,
   PynPullRequestPage,
   PynViewError,
   PynViewNotice,
+  blobPath,
   repoPath,
 } from '@avalon-initiative/pyn-common-ui'
 import type { PullTab } from '@avalon-initiative/pyn-common-ui'
-import { computed, inject } from 'vue'
+import { computed, inject, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
 import {
@@ -33,13 +35,23 @@ import {
   unresolveThread,
   updatePull,
 } from '../api/pulls'
-import { forceUnlock, allMembers, listRoles } from '../api/repos'
+import {
+  allMembers,
+  createBranch,
+  fetchBranch,
+  forceUnlock,
+  listRoles,
+  deleteBranch,
+} from '../api/repos'
 import { repoKey, sessionKey } from '../state/context.state'
 import { SECURITY_PATH, twoFactorDue } from '../state/two-factor.state'
+import { POLICY_PATH } from '../state/policy.state'
 import { useHashScroll } from '../state/hash.state'
 import { useUnloadGuard } from '../state/unload-guard.state'
 import { commentOrder } from '../state/preferences.state'
 import { usePullPage } from '../state/pull-page.state'
+import { useBranchDialog } from '../state/branch-dialog.state'
+import { usePullUnsent } from '../state/pull-unsent.state'
 
 const DISCARD = 'Discard what you have written and not sent?'
 const TABS: Record<string, PullTab> = {
@@ -121,15 +133,24 @@ const {
   onMerge,
   onForceUnlock,
   markReady,
+  branch,
+  branchDeleted,
+  forceBranch,
+  forceDeleteBranch,
+  onDeleteBranch,
+  onRestoreBranch,
 } = usePullPage({
   api: {
     allMembers,
     closePull,
     commentPull,
+    createBranch,
     createThread,
+    deleteBranch,
     dismissReview,
     findReviewers,
     fileLines,
+    fetchBranch,
     forceUnlock,
     getPull,
     listRoles,
@@ -158,12 +179,52 @@ const pageError = computed(() => page.error.value || undefined)
 // A link to a line comment lands on its thread once both the diff and the threads are drawn.
 useHashScroll(() => tab.value === 'files' && !!diff.value && !!threads.value)
 
+const typed = usePullUnsent()
+watch(number, typed.reset)
+watch(
+  () => pull.value?.state,
+  (state) => {
+    if (state && state !== 'open') {
+      typed.reviewBody.value = ''
+      typed.reviewVerdict.value = 'comment'
+    }
+  },
+)
+
+const head = computed(() => pull.value?.head ?? '')
+const defaultBranch = computed(() => repo.branches.value.find((b) => b.isDefault)?.name)
+const forceDialog = useBranchDialog({
+  create: async () => undefined,
+  remove: async (_name, force) => {
+    if (force) await forceDeleteBranch()
+  },
+})
+watch(forceBranch, (asked) => {
+  if (!asked) return
+  forceBranch.value = false
+  forceDialog.openForce(head.value)
+})
+
 // Text on its way to the server is not counted.
 const unsent = computed(
   () =>
     (!!draft.value.trim() && !comment.busy.value) ||
     (!!lineDraft.value.trim() && !discussion.value?.busy) ||
-    (pending.value.length > 0 && !review.busy.value),
+    (pending.value.length > 0 && !review.busy.value) ||
+    (!!typed.reviewBody.value.trim() &&
+      reviewing.value &&
+      pull.value?.state === 'open' &&
+      !review.busy.value) ||
+    (!!typed.replyDraft.value.trim() &&
+      discussion.value?.replying != null &&
+      !discussion.value.busy) ||
+    (!!typed.dismissMessage.value.trim() && dismissing.value !== null && !dismiss.busy.value) ||
+    (typed.editingTitle.value &&
+      typed.titleDraft.value.trim() !== pull.value?.title &&
+      !titleAction.busy.value) ||
+    (typed.editingBody.value &&
+      typed.bodyDraft.value !== pull.value?.body &&
+      !bodyAction.busy.value),
 )
 useUnloadGuard(() => !!me.value && unsent.value)
 
@@ -204,6 +265,14 @@ onBeforeRouteUpdate(mayLeave)
       v-model:filter="filter"
       v-model:reviewing="reviewing"
       v-model:dismissing="dismissing"
+      v-model:editing-title="typed.editingTitle.value"
+      v-model:title-draft="typed.titleDraft.value"
+      v-model:editing-body="typed.editingBody.value"
+      v-model:body-draft="typed.bodyDraft.value"
+      v-model:review-body="typed.reviewBody.value"
+      v-model:review-verdict="typed.reviewVerdict.value"
+      v-model:dismiss-message="typed.dismissMessage.value"
+      v-model:reply-draft="typed.replyDraft.value"
       :pull="pull"
       :tab="tab"
       :base-path="basePath"
@@ -232,6 +301,13 @@ onBeforeRouteUpdate(mayLeave)
       :unlock-error="unlock.error.value || undefined"
       :can-manage="abilities.canManage"
       :merging="merge.busy.value || ready.busy.value"
+      :can-delete-branch="abilities.canMerge && !!head && head !== defaultBranch"
+      :branch-deleted="branchDeleted"
+      :branch-busy="branch.busy.value"
+      :branch-error="branch.error.value || undefined"
+      :policy-href="blobPath(target, POLICY_PATH)"
+      @delete-branch="onDeleteBranch"
+      @restore-branch="onRestoreBranch"
       :merge-error="merge.error.value || ready.error.value || undefined"
       :discussion="discussion"
       :can-review="abilities.canComment"
@@ -297,4 +373,15 @@ onBeforeRouteUpdate(mayLeave)
       </template>
     </PynPullRequestPage>
   </template>
+  <PynBranchDialog
+    :open="forceDialog.open.value"
+    mode="delete"
+    :name="forceDialog.name.value"
+    :branches="repo.branches.value"
+    :unmerged="forceDialog.unmerged.value"
+    :busy="forceDialog.busy.value"
+    :error="forceDialog.error.value || undefined"
+    @close="forceDialog.close"
+    @delete="forceDialog.remove"
+  />
 </template>

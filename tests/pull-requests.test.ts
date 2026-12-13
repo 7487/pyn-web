@@ -1,4 +1,5 @@
 import {
+  PynBranchDialog,
   PynCommentForm,
   PynPullCommits,
   PynPullRequestList,
@@ -361,6 +362,7 @@ async function mountAt(
           frozen: ref(false),
           locks: ref(null),
           reloadBranches,
+          branches: computed(() => [{ name: 'main', isDefault: true }]),
         },
       },
     },
@@ -608,6 +610,48 @@ describe('pull request page', () => {
     expect(e.defaultPrevented).toBe(false)
     await router.push('/al')
     expect(ask).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('keeps and guards text typed in the review, title, body, reply and dismiss fields', async () => {
+    stubFetch(appReply())
+    const { w } = await mountApp('/acme/game/pulls/7', document.body)
+    const page = w.findComponent(PynPullRequestPage)
+    const leaves = () => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    expect(leaves()).toBe(false)
+    const fields: [string, unknown][] = [
+      ['reviewBody', 'Needs work'],
+      ['replyDraft', 'Agreed'],
+      ['dismissMessage', 'Stale'],
+      ['titleDraft', 'A new title'],
+      ['bodyDraft', 'New text'],
+    ]
+    const opens: Record<string, () => void> = {
+      reviewBody: () => page.vm.$emit('update:reviewing', true),
+      replyDraft: () => page.vm.$emit('replyTo', 1),
+      dismissMessage: () => page.vm.$emit('update:dismissing', 5),
+    }
+    for (const [name, value] of fields) {
+      opens[name]?.()
+      await flushPromises()
+      page.vm.$emit(`update:${name}`, value)
+      if (name === 'titleDraft') page.vm.$emit('update:editingTitle', true)
+      if (name === 'bodyDraft') page.vm.$emit('update:editingBody', true)
+      await flushPromises()
+      expect(leaves(), name).toBe(true)
+      page.vm.$emit(`update:${name}`, '')
+      page.vm.$emit('update:editingTitle', false)
+      page.vm.$emit('update:editingBody', false)
+      page.vm.$emit('update:reviewing', false)
+      page.vm.$emit('replyTo', null)
+      page.vm.$emit('update:dismissing', null)
+      await flushPromises()
+      expect(leaves(), name).toBe(false)
+    }
     w.unmount()
   })
 
@@ -1118,6 +1162,130 @@ describe('pull request page', () => {
     })
     expect(w.findComponent(PynPullRequestPage).props('pull').state).toBe('merged')
     expect(reloadBranches).toHaveBeenCalled()
+  })
+
+  it('passes the head commit and cleans up the head branch of a merged pull request', async () => {
+    let gone = false
+    const { w, calls } = await mountAt(
+      '/acme/game/pulls/7',
+      RepoPullView,
+      routes(detail({ state: 'merged', merge_commit: 'm' }), (u, init) => {
+        if (!u.includes('/branches')) return undefined
+        if (init?.method === 'DELETE') {
+          gone = true
+          return new Response(null, { status: 204 })
+        }
+        if (init?.method === 'POST') {
+          gone = false
+          return { name: 'topic-7' }
+        }
+        return gone ? refusal(404, 'branch_not_found') : { name: 'topic-7' }
+      }),
+    )
+    const page = () => w.findComponent(PynPullRequestPage)
+    expect(page().props('pull').head_commit).toBe('h'.repeat(40))
+    expect(page().props('branchDeleted')).toBe(false)
+    page().vm.$emit('deleteBranch')
+    await flushPromises()
+    expect(page().props('branchDeleted')).toBe(true)
+    expect(calls.find((c) => c.method === 'DELETE')!.url).toBe(
+      '/v1/repos/acme/game/branches/topic-7',
+    )
+    page().vm.$emit('restoreBranch')
+    await flushPromises()
+    expect(page().props('branchDeleted')).toBe(false)
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
+      name: 'topic-7',
+      start: 'h'.repeat(40),
+    })
+    gone = true
+    const again = await mountAt(
+      '/acme/game/pulls/7',
+      RepoPullView,
+      routes(detail({ state: 'merged' }), (u) =>
+        u.includes('/branches') ? refusal(404, 'branch_not_found') : undefined,
+      ),
+    )
+    expect(again.w.findComponent(PynPullRequestPage).props('branchDeleted')).toBe(true)
+  })
+
+  it('keeps an open reply through a merge, and drops a review summary once the pull request is merged', async () => {
+    stubFetch(
+      appReply((_path, init) =>
+        init?.method === 'POST'
+          ? jsonLater(detail({ state: 'merged', merge_commit: 'm' }))
+          : undefined,
+      ),
+    )
+    const { w, router } = await mountApp('/acme/game/pulls/7', document.body)
+    const page = () => w.findComponent(PynPullRequestPage)
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const leaves = async () => {
+      ask.mockClear()
+      await router.push('/al')
+      return ask.mock.calls.length > 0
+    }
+    page().vm.$emit('replyTo', 1)
+    await flushPromises()
+    page().vm.$emit('update:replyDraft', 'Agreed')
+    page().vm.$emit('update:reviewing', true)
+    page().vm.$emit('update:reviewBody', 'Summary')
+    await flushPromises()
+    page().vm.$emit('merge', 'never')
+    await flushPromises()
+    expect(page().props('discussion')?.replying).toBe(1)
+    expect(page().props('replyDraft')).toBe('Agreed')
+    expect(page().props('pull').state).toBe('merged')
+    expect(page().props('reviewBody')).toBe('')
+    expect(await leaves()).toBe(true)
+    page().vm.$emit('update:replyDraft', '')
+    await flushPromises()
+    expect(await leaves()).toBe(false)
+    w.unmount()
+  })
+
+  it('forces the deletion of an unmerged head branch, and offers none for the default branch', async () => {
+    const refused = vi.fn(() => true)
+    const { w, calls } = await mountAt(
+      '/acme/game/pulls/7',
+      RepoPullView,
+      routes(detail({ state: 'merged' }), (u, init) => {
+        if (init?.method === 'PATCH') return detail({ state: 'merged' })
+        if (!u.includes('/branches')) return undefined
+        if (init?.method === 'DELETE') {
+          if (u.includes('force=true')) return new Response(null, { status: 204 })
+          refused()
+          return refusal(409, 'branch_not_merged')
+        }
+        return { name: 'topic-7' }
+      }),
+    )
+    const page = () => w.findComponent(PynPullRequestPage)
+    expect(page().props('canDeleteBranch')).toBe(true)
+    page().vm.$emit('deleteBranch')
+    await flushPromises()
+    expect(refused).toHaveBeenCalled()
+    const dialog = w.findComponent(PynBranchDialog)
+    expect(dialog.props('open')).toBe(true)
+    expect(dialog.props('unmerged')).toBe(true)
+    dialog.vm.$emit('delete', { name: 'topic-7', force: true })
+    await flushPromises()
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('force=true'))).toBe(true)
+    expect(page().props('branchDeleted')).toBe(true)
+    page().vm.$emit('ready')
+    await flushPromises()
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(true)
+    expect(page().props('branchDeleted')).toBe(true)
+
+    const onDefault = await mountAt(
+      '/acme/game/pulls/7',
+      RepoPullView,
+      routes(detail({ state: 'merged', head: 'main' }), (u) =>
+        u.includes('/branches') ? { name: 'main' } : undefined,
+      ),
+    )
+    expect(onDefault.w.findComponent(PynPullRequestPage).props('canDeleteBranch')).toBe(false)
   })
 
   it('reloads and explains a merge refused for locks', async () => {

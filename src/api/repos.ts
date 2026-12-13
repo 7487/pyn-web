@@ -109,6 +109,11 @@ export const listBranches = (r: RepoRef, query: After & { filter?: string } = {}
 export const createBranch = (r: RepoRef, name: string, start?: string) =>
   call<Branch>(api.POST('/v1/repos/{owner}/{name}/branches', { ...at(r), body: { name, start } }))
 
+export const fetchBranch = (r: RepoRef, branch: string) =>
+  call<Branch>(
+    api.GET('/v1/repos/{owner}/{name}/branches/{branch}', { params: { path: { ...r, branch } } }),
+  )
+
 export const renameBranch = (r: RepoRef, branch: string, name: string) =>
   call<Branch>(
     api.PATCH('/v1/repos/{owner}/{name}/branches/{branch}', {
@@ -375,4 +380,22 @@ export const createInvite = (r: RepoRef, role: string, hours: number) =>
 export const revokeInvite = (r: RepoRef, id: string) =>
   call<void>(
     api.DELETE('/v1/repos/{owner}/{name}/invites/{id}', { params: { path: { ...r, id } } }),
+  )
+
+/** Makes the content of an earlier revision the new head of `path` on `branch` (the default when omitted). */
+export const restoreRevision = (
+  r: RepoRef,
+  req: { path: string; revision: number; head: number; branch?: string },
+) =>
+  call<Schemas['Revision']>(
+    api.POST('/v1/repos/{owner}/{name}/restore', {
+      ...at(r),
+      body: {
+        path: req.path,
+        revision: req.revision,
+        base_revision: req.head,
+        confirm: `${req.path}@r${req.head}`,
+        ...(req.branch ? { branch: req.branch } : {}),
+      },
+    }),
   )
