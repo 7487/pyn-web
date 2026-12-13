@@ -24,6 +24,11 @@ side:
 - **Access tokens**: tokens for scripts and automation. Each acts for one owner (you or an organization), on all or
   some of its repositories, with only the permissions you pick, and can expire. The secret is shown once, right after
   you create the token.
+- **Agents**: one coding agent each, with a token and locks of its own, so agents never overwrite one another's
+  locks. Choose any repository you can use, read only, read and write, custom permissions or full access, and an
+  expiry; an agent never has more than you have. The secret is shown once, with the commands that set the agent up.
+  You can revoke an agent, release its locks or take them over. The page and Access tokens link to each other. Agents are not listed under Access tokens. The section appears only
+  when the server supports agent tokens.
 - **Linked sign-in**: the outside accounts you sign in with. Shown only when the server offers one. If linking
   fails, you come back to this page with the reason.
 - **Security**: two-factor authentication with an authenticator app, recovery codes, and passkeys, and the list of your
@@ -70,7 +75,9 @@ An organization's page has these tabs, depending on your role:
 Owners see these settings pages:
 
 - **General**: repository defaults (whether exclusive files are read-only in work trees until locked, and the base
-  role every member gets on a new repository), whether members must use two-factor authentication, and deleting the
+  role every member gets on a new repository), whether agent tokens may be used on the organization's repositories
+  (on unless turned off; refusing them releases the locks agents hold there; shown only when the server supports
+  agent tokens), whether members must use two-factor authentication, and deleting the
   organization.
 - **Members**: invite people, change their role, remove them, and cancel pending invitations.
 - **Teams**: create teams and manage who is in them.

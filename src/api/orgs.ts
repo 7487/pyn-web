@@ -17,6 +17,7 @@ import type {
   TwoFactorSetting,
 } from '@avalon-initiative/pyn-common-ui'
 import type { Schemas } from './schema'
+import { ApiError } from './client'
 import { api, call } from './http'
 import { everyPage } from './paging'
 
@@ -28,6 +29,26 @@ export const listMyOrgs = () => call<OrgInfo[]>(api.GET('/v1/me/orgs'))
 export const createOrg = (name: string) => call<OrgInfo>(api.POST('/v1/orgs', { body: { name } }))
 
 export const getOrg = (org: string) => call<OrgInfo>(api.GET('/v1/orgs/{org}', org_(org)))
+
+/** The organization with this name, or null for a user or an unknown name. An older server lacks the owner lookup. */
+export async function findOrg(name: string): Promise<OrgInfo | null> {
+  try {
+    const owner = await call<Schemas['PublicOwner']>(
+      api.GET('/v1/owners/{owner}', { params: { path: { owner: name } } }),
+    )
+    return owner.kind === 'org' ? await getOrg(owner.name) : null
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    if (e.code === 'owner_not_found' || e.code === 'org_not_found') return null
+    if (e.status !== 404 && e.status !== 401) throw e
+  }
+  try {
+    return await getOrg(name)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'org_not_found') return null
+    throw e
+  }
+}
 
 export const getOrgProfile = (org: string) =>
   call<Schemas['OrgProfile']>(api.GET('/v1/orgs/{org}/profile', org_(org)))
@@ -110,16 +131,21 @@ export const setOrgTwoFactor = (org: string, required: boolean, grace_days: numb
     api.PUT('/v1/orgs/{org}/two-factor', { ...org_(org), body: { required, grace_days } }),
   )
 
-export const getOrgSettings = (org: string) =>
-  call<OrgSettings>(api.GET('/v1/orgs/{org}/settings', org_(org)))
+/** `agent_tokens` is absent on a server without agent tokens. */
+export type OrgSettingsWithAgents = OrgSettings & { agent_tokens?: boolean }
 
-export const setOrgSettings = (org: string, s: OrgSettings) =>
-  call<OrgSettings>(
+export const getOrgSettings = (org: string) =>
+  call<OrgSettingsWithAgents>(api.GET('/v1/orgs/{org}/settings', org_(org)))
+
+/** Left-out `agent_tokens` keeps its value; the other settings are replaced. */
+export const setOrgSettings = (org: string, s: OrgSettingsWithAgents, agentTokens?: boolean) =>
+  call<OrgSettingsWithAgents>(
     api.PUT('/v1/orgs/{org}/settings', {
       ...org_(org),
       body: {
         exclusive_read_only: s.exclusive_read_only ?? null,
         base_role: (s.base_role ?? null) as Schemas['Role'] | null,
+        ...(agentTokens === undefined ? {} : { agent_tokens: agentTokens }),
       },
     }),
   )

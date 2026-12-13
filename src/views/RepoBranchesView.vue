@@ -5,6 +5,7 @@ import { computed, inject, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { createBranch, deleteBranch, renameBranch } from '../api/repos'
 import { useAction } from '../state/action.state'
+import { pullForBranch, useBranchPulls } from '../state/branch-pulls.state'
 import { useBranchDialog } from '../state/branch-dialog.state'
 import { useBranchList } from '../state/branch-list.state'
 import { repoKey, sessionKey } from '../state/context.state'
@@ -25,6 +26,7 @@ const hrefs = computed(() => ({
 const writable = computed(() => canWrite(permissions.value.includes('checkin'), frozen.value))
 const list = useBranchList(target, view)
 const branches = list.items
+const pulls = useBranchPulls(target)
 const { error, attempt } = useAction()
 const loading = computed(() => !list.loaded.value && !list.error.value)
 
@@ -37,6 +39,7 @@ const items = computed<BranchListItem[]>(() =>
       updatedAt: b.updated_at,
       updatedBy: b.updated_by ? { username: b.updated_by } : undefined,
       href,
+      pull: pullForBranch(pulls.byHead.value.get(b.name), b.updated_at),
       ...(b.default
         ? {}
         : { compareHref: href, ahead: b.ahead, behind: b.behind, countsCapped: b.counts_capped }),
@@ -50,7 +53,7 @@ const names = (keep: (b: Branch) => boolean | undefined) =>
 const yours = computed(() => (session?.user.value ? names((b) => b.yours) : undefined))
 
 async function reload() {
-  await list.refresh()
+  await Promise.all([list.refresh(), pulls.reload()])
   await reloadBranches?.()
 }
 

@@ -66,6 +66,14 @@ by dave (2 days ago).` The lock is still yours; merge or talk to that person bef
 On a file you hold the lock of, the file bar has **Release**, which gives the lock up. It needs a branch view (not a tag or a
 commit) and a role that may lock, and it works while the owner is frozen.
 
+## Your agents' locks
+
+A lock taken by one of your coding agents shows the agent's name, to you only; other people see just you as the
+holder. You cannot edit through it: release it, have the agent finish, or choose **Take over** (on the file, the locks
+pages and the agent's page), which takes the lock from your own agent as a new lease. A lock held by anyone else cannot
+be taken over. The server decides whose a lock is, so an agent's lock is not counted as one you took yourself until you
+take it over.
+
 ## Your locks
 
 **Your locks** (the lock count in the top bar, the account menu, or `g` `m`) lists every lock you hold across all

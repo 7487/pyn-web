@@ -3,12 +3,12 @@ import { PynLocksPage, PynViewNotice, repoPath } from '@avalon-initiative/pyn-co
 import type { LockInfo, LockListItem, LockView } from '@avalon-initiative/pyn-common-ui'
 import { computed, inject, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { forceUnlock, releaseLock, renewLocks } from '../api/repos'
+import { forceUnlock, releaseLock, renewLocks, takeOver } from '../api/repos'
 import { useAction } from '../state/action.state'
 import { repoKey, sessionKey } from '../state/context.state'
 import { canWrite } from '../state/freeze.state'
 import { useRepoLocks } from '../state/lock-list.state'
-import { releaseEach, sameLock, tryRenew } from '../state/my-locks.state'
+import { heldByViewer, releaseEach, sameLock, tryRenew } from '../state/my-locks.state'
 import { refreshLockCount } from '../state/top-bar.state'
 
 const VIEWS: LockView[] = ['all', 'mine', 'expiring', 'stale']
@@ -57,6 +57,14 @@ const renew = (lock: LockInfo) =>
     }
   })
 
+const take = (lock: LockInfo) =>
+  attempt(async () => {
+    failures.value = []
+    notice.value = ''
+    await takeOver(target.value, lock.path)
+    await reread()
+  })
+
 const releaseMany = (picked: LockListItem[]) =>
   attempt(async () => {
     notice.value = ''
@@ -80,7 +88,7 @@ const forceRelease = (f: { lock: LockInfo; reason: string }) =>
 // Exact only once the viewer's whole list is loaded.
 const heldCount = computed(() =>
   (view.value === 'all' || view.value === 'mine') && !list.next.value
-    ? locks.value.filter((l) => l.owner === me.value).length
+    ? locks.value.filter((l) => heldByViewer(l, me.value)).length
     : undefined,
 )
 </script>
@@ -105,6 +113,7 @@ const heldCount = computed(() =>
     :hrefs="hrefs"
     :can-force="canForce"
     :renewable="canRenew"
+    :takeable="canRenew"
     :lock-limit="repo?.max_locks_per_user"
     :held-count="heldCount"
     :loading="loading"
@@ -115,6 +124,7 @@ const heldCount = computed(() =>
     @release="release"
     @release-many="releaseMany"
     @renew="renew"
+    @take-over="take"
     @force-release="forceRelease"
   />
 </template>
