@@ -2,6 +2,7 @@
 # Prints the release facts derived from a tag as key=value lines: version, image_tags.
 # The tag is v<X.Y.Z>[-title]; the title changes nothing. The image gets the plain version tag, and `latest` as well when
 # the third argument is --latest (the output of scripts/release-latest.sh for the newest release).
+# A hotfix overwrites the plain version tag.
 # Usage: scripts/release-meta.sh v1.0.0[-title] [image-repo] [--latest]
 set -euo pipefail
 
