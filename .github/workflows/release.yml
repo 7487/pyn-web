@@ -196,8 +196,9 @@ jobs:
   announce:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' }}
-    permissions: {}
-    uses: avalon-initiative/.github/.github/workflows/announce-release.yml@bc29a4e8068850d3ab3a7f6135caf83b2109c64c # main
+    permissions:
+      contents: read
+    uses: avalon-initiative/.github/.github/workflows/announce-release.yml@a5a06d249e501f15e9011101f72a7bfaee513224 # main
     with:
       product: PYN web app
     secrets:
