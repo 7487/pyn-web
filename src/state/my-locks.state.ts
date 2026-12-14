@@ -1,7 +1,8 @@
 import type { LockInfo, LockUsage } from '@avalon-initiative/pyn-common-ui'
-import { ApiError, describeError } from '../api/client'
-
-export const LEASE_LIMIT_NOTE = 'Held as long as the policy allows; commit or unlock.'
+import { ApiError } from '../api/client'
+import type { Translate } from '../types/i18n.types'
+import { describeError } from './error.state'
+import { translate } from './i18n.state'
 
 const PARALLEL = 4
 
@@ -9,6 +10,7 @@ const PARALLEL = 4
 export async function releaseEach<T>(
   locks: T[],
   release: (lock: T) => Promise<void>,
+  t: Translate = translate,
 ): Promise<{ lock: T; message: string }[]> {
   const failed = new Map<number, string>()
   let next = 0
@@ -20,7 +22,7 @@ export async function releaseEach<T>(
         await release(locks[i])
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) expired = e
-        else failed.set(i, describeError(e))
+        else failed.set(i, describeError(e, t))
       }
     }
   }
@@ -33,12 +35,13 @@ export async function releaseEach<T>(
 export async function renewOne(
   path: string,
   renew: () => Promise<{ at_limit: { path: string }[] }>,
+  t: Translate = translate,
 ): Promise<string | null> {
   try {
     const { at_limit } = await renew()
-    return at_limit.some((l) => l.path === path) ? LEASE_LIMIT_NOTE : null
+    return at_limit.some((l) => l.path === path) ? t('locks.leaseLimit') : null
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'lease_limit_reached') return LEASE_LIMIT_NOTE
+    if (e instanceof ApiError && e.code === 'lease_limit_reached') return t('locks.leaseLimit')
     throw e
   }
 }
@@ -47,12 +50,13 @@ export async function renewOne(
 export async function tryRenew(
   path: string,
   renew: () => Promise<{ at_limit: { path: string }[] }>,
+  t: Translate = translate,
 ): Promise<string | null> {
   try {
-    return await renewOne(path, renew)
+    return await renewOne(path, renew, t)
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) throw e
-    return describeError(e)
+    return describeError(e, t)
   }
 }
 

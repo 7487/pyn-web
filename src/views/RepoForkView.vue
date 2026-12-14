@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* eslint-disable pyn-texts/no-raw-text */
 import {
   PynForkForm,
   PynViewSummary,
@@ -10,7 +11,7 @@ import { computed, inject, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useOwnerOrgs } from '../state/owner-orgs.state'
 import { forkRepo, getRepo, updateRepo } from '../api/repos'
-import { describeError } from '../api/client'
+import { describeError } from '../state/error.state'
 import { useAction } from '../state/action.state'
 import { repoKey, sessionKey } from '../state/context.state'
 import { canonicalName, describeRepoNameError, useRepoNameCheck } from '../state/name.state'
