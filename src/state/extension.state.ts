@@ -123,7 +123,7 @@ export function validateExtension(
   }
   checkEntries([...(ext.navItems ?? []), ...(ext.accountMenuItems ?? [])], taken.navIds)
   // The signed-out bar is its own menu, so its ids only need to avoid the built-in ones.
-  checkEntries(ext.signedOutNav ?? [], new Set([...taken.navIds, ...SIGNED_OUT_IDS]))
+  checkEntries(ext.signedOutNav ?? [], new Set([...taken.navIds, ...SIGNED_OUT_IDS]), true)
   for (const link of ext.footerLinks ?? []) {
     if (!link.label.trim()) throw new Error(`footer link "${link.href}" needs a label`)
     if (!internal(link.href) && !/^(https:\/\/|mailto:)/i.test(link.href))
@@ -141,14 +141,26 @@ const SIGNED_OUT_IDS = [
   'sign-in',
   'sign-up',
   INVITE_ID,
+  'about',
   ...SITE_NAV.map((l) => l.id),
 ]
 
-function checkEntries(items: { id: string; href?: string }[], taken: Set<string>): void {
+/** An absolute https address with a host and no credentials or backslashes. */
+function plainHttps(href: string): boolean {
+  if (!/^https:\/\/[^/\\\s]/i.test(href) || href.includes('\\')) return false
+  const url = URL.parse(href)
+  return !!url?.hostname && !url.username && !url.password
+}
+
+function checkEntries(
+  items: { id: string; href?: string }[],
+  taken: Set<string>,
+  allowHttps = false,
+): void {
   const ids = new Set(taken)
   for (const item of items) {
-    if (item.href && !internal(item.href))
-      throw new Error(`entry "${item.id}" needs an internal href`)
+    if (item.href && !internal(item.href) && !(allowHttps && plainHttps(item.href)))
+      throw new Error(`entry "${item.id}" needs an internal${allowHttps ? ' or https' : ''} href`)
     if (ids.has(item.id)) throw new Error(`entry id "${item.id}" is already used`)
     ids.add(item.id)
   }
