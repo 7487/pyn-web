@@ -115,7 +115,7 @@ describe('PynTree', () => {
     const row = tree().findAll('tbody tr')[0]
     expect(row.text()).toContain('Level design changes')
     expect(row.text()).toContain('2 hours ago')
-    expect(row.find('[data-mode=mixed]').exists()).toBe(true)
+    expect(row.find('[data-mode]').exists()).toBe(false)
   })
 
   it('shows the holder only on locked files', () => {
@@ -141,7 +141,7 @@ describe('PynRepoLanding', () => {
   it('composes the table and branch bar, with locks beside them', () => {
     const w = landing()
     expect(w.findAll('tbody tr')).toHaveLength(rootEntries.length)
-    expect(w.text()).toContain('Locked files')
+    expect(w.text()).toContain('Locked Files')
     for (const heading of ['Repository details', 'Recent activity'])
       expect(w.text()).not.toContain(heading)
     expect(w.text()).toContain('main')
